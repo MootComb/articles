@@ -29,4 +29,188 @@
             ]]>
         </content>
     </entry>
+    <entry>
+        <title>Раздел sysrecovery на Яндекс Станции Макс</title>
+        <author>
+            <name>MootComb</name>
+        </author>
+        <link href="https://MootComb.github.io/articles/razdel-sysrecovery-na-yandeks-stancii-maks.html"/>
+        <id>https://MootComb.github.io/articles/razdel-sysrecovery-na-yandeks-stancii-maks.html</id>
+
+        <updated>2026-11-21T23:16:03+05:00</updated>
+            <summary type="html">
+                <![CDATA[
+                    В таблице разделов Яндекс Станции Макс без ZigBee (YNDX-0008) есть раздел sysrecovery&hellip;
+                ]]>
+            </summary>
+        <content type="html">
+            <![CDATA[
+                <p>В таблице разделов Яндекс Станции Макс без ZigBee (YNDX-0008) есть раздел <code>sysrecovery</code> размером 1,5 ГБ.</p><h2 id="где-он-используется">Где он используется</h2>
+<p>Всё описано переменными окружения в U-Boot, а именно скриптом <code>sysrecovery_check</code>, вызываемым из <code>preboot</code>:</p><pre><code>preboot=run true;run bcb_cmd; run factory_reset_poweroff_protect;run start_boot_animation;run init_display;**run sysrecovery_check**;run upgrade_check;run storeargs;bcb uboot-command;run switch_bootmode;
+</code></pre>
+<p>Вот как работает <code>sysrecovery_check</code>:</p><pre><code>sysrecovery_check=if test ${factory_mode} -eq 1; then
+    echo Factory mode! Skipp recovery checking!;
+  else
+    get_reset_gpio RESET_GPIO;
+    echo RESET GPIO = ${RESET_GPIO};
+    sysrecovery=1;
+    for i in 1 2 3 4 5; do
+      if test ${sysrecovery} -eq 1; then
+        if gpio input ${RESET_GPIO}; then sleep 1;
+        else sysrecovery=0; fi;
+      fi;
+    done;
+    if test ${sysrecovery} -eq 1; then
+      if gpio input ${RESET_GPIO}; then
+        setenv led_ring_brightness 255;
+        led_ring scp pause;
+        led_ring scp recovery;
+        amlmmc erase cache;
+        amlmmc erase data;
+        amlmmc erase misc;
+        aml_sysrecovery 1;
+      fi;
+    fi;
+  fi;
+</code></pre>
+<p>Что это значит:</p><ol>
+<li><code>get_reset_gpio RESET_GPIO</code> определяет GPIO, к которому привязана кнопка отключения микрофона.</li>
+<li>Цикл из пяти повторений с интервалом 1 с: если GPIO читается как 0 (нажат), выполняется <code>sleep 1</code>, иначе <code>sysrecovery=0</code> и цикл прерывается. Таким образом, кнопку нужно удерживать в течение всех пяти проверок.</li>
+<li>Ещё одна проверка <code>gpio input</code> после цикла.</li>
+<li>После этого запускается восстановление.</li>
+</ol>
+<p>Поскольку <code>sysrecovery_check</code> стоит до <code>bcb uboot-command</code> в <code>preboot</code>, повреждённый <code>misc</code> не мешает входу в режим восстановления.</p><h2 id="что-содержит-раздел">Что содержит раздел</h2>
+<p>В <code>sysrecovery</code> лежит набор разделов, описанный секцией <code>[burn_parts]</code>:</p><pre><code>[burn_parts]
+burn_num         = 10
+burn_part0       = _aml_dtb
+burn_part1       = boot
+burn_part2       = dtbo
+burn_part3       = logo
+burn_part4       = odm
+burn_part5       = product
+burn_part6       = recovery
+burn_part7       = system
+burn_part8       = vbmeta
+burn_part9       = vendor
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Раздел</th>
+<th>Формат</th>
+<th>Назначение</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td><code>_aml_dtb</code></td>
+<td>normal</td>
+<td>Device tree (мульти-DTB, выбирается по <code>hw_rev</code>)</td>
+</tr>
+<tr>
+<td>1</td>
+<td><code>boot</code></td>
+<td>normal</td>
+<td>Ядро + initrd</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>dtbo</code></td>
+<td>normal</td>
+<td>Device tree</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>logo</code></td>
+<td>normal</td>
+<td>Логотип</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>odm</code></td>
+<td>sparse</td>
+<td>ODM-раздел</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>product</code></td>
+<td>sparse</td>
+<td>Product-раздел</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>recovery</code></td>
+<td>normal</td>
+<td>Recovery</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>system</code></td>
+<td>sparse</td>
+<td>Системный раздел</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>vbmeta</code></td>
+<td>normal</td>
+<td>Метаданные AVB2 (Verified Boot)</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>vendor</code></td>
+<td>sparse</td>
+<td>Vendor-раздел</td>
+</tr>
+</tbody></table>
+<p>В логе видно, что объём образа 1491 МБ.</p><h2 id="что-стирается-и-прошивается">Что стирается и прошивается</h2>
+<p>Перед вызовом <code>aml_sysrecovery 1</code> скрипт стирает три раздела:</p><pre><code>amlmmc erase cache;
+amlmmc erase data;
+amlmmc erase misc;
+</code></pre>
+<p>Дальше <code>aml_sysrecovery</code> последовательно, по одному, прошивает 10 разделов по порядку из <code>sysrecovery</code> (<code>_aml_dtb</code>, <code>boot</code>, <code>dtbo</code>, <code>logo</code>, <code>odm</code>, <code>product</code>, <code>recovery</code>, <code>system</code>, <code>vbmeta</code>, <code>vendor</code>). 
+Для каждого в логе виден полный цикл:</p><pre><code>[MSG]=====&gt;To burn part [boot]
+[MSG]flash LOGIC partCap 0x1000000B
+[MSG]Down(store) part(boot) sz(0x1000000) fmt(normal)
+[MSG]Burn Start...
+[MSG]Burn complete
+[MSG]Verify Start...
+[MSG]To verify part boot in fmt normal
+[MSG]Verify End
+[MSG]VERIFY OK
+</code></pre>
+<p>Для каждого раздела выполняется запись и верификация, после чего происходит переход к следующему разделу. <code>odm</code>, <code>product</code>, <code>system</code> и <code>vendor</code> пишутся в sparse-формате, а <code>_aml_dtb</code>, <code>boot</code>, <code>dtbo</code>, <code>logo</code>, <code>recovery</code> и <code>vbmeta</code> в normal. <code>_aml_dtb</code> пишется со смещением <code>0x13ffd20</code> через <code>dtb_write</code>, также обновляется и его служебная копия.</p><p>После записи последнего раздела (<code>vendor</code>):</p><pre><code>[MSG]To clear data part[data]
+[MSG]partCap 0x85aMB, ClearSz=2Mb
+
+[MSG]=====&gt;To burn part [bootloader]
+[MSG]Down(store) part(bootloader) sz(0x17a370) fmt(normal)
+...
+mmc switch to boot0 success
+mmc switch to boot1 success
+mmc switch to user success
+[MSG]Burn complete
+[MSG]VERIFY OK
+[MSG]Set upgrade_step to 1
+Saving Environment to aml-storage...
+mmc env offset: 0x4d400000
+Writing to MMC(1)... done
+[MSG]to close image
+[MSG]======sdc burn SUCCESS.
+reboot mode: normal
+</code></pre>
+<p>Раздел <code>bootloader</code> пишется не в пользовательскую область, а в <code>boot0</code>/<code>boot1</code> eMMC (<code>mmc switch to boot0/boot1 success</code>). Это отдельный шаг, выполняемый после основного списка разделов. После успешной записи выставляется <code>upgrade_step = 1</code>.</p><h2 id="зачем-это-нужно">Зачем это нужно</h2>
+<ul>
+<li>Откатиться на заводскую прошивку</li>
+<li>Сбросить данные (очистить data)</li>
+</ul>
+<h2 id="когда-сброс-не-поможет">Когда сброс не поможет</h2>
+<ul>
+<li>Если устройство не доходит до U-Boot.</li>
+<li>Повреждён раздел <code>env</code>.</li>
+<li>Повреждены эти переменные в <code>env</code>: <code>factory_mode</code>, <code>bootcmd</code>, <code>preboot</code> или <code>sysrecovery_check</code>.</li>
+</ul>
+
+            ]]>
+        </content>
+    </entry>
 </feed>
