@@ -3,7 +3,7 @@
     <title>Articles</title>
     <link href="https://MootComb.github.io/articles/feed.xml" rel="self" />
     <link href="https://MootComb.github.io/articles" />
-    <updated>2026-12-01T22:36:10+05:00</updated>
+    <updated>2026-12-01T22:50:33+05:00</updated>
     <author>
         <name>MootComb</name>
     </author>
@@ -25,7 +25,98 @@
             </summary>
         <content type="html">
             <![CDATA[
-                <p>Именно в этом протоколе был баг на многих смартфонах Xiaomi (CVE-2026-24087).<br><br>В нём была уязвимость, позволявшая отключить SELinux, отключить проверку vbmeta, а с помощью отдельной уязвимости получить root и разблокировать загрузчик. Это делается примерно так:<br><br>```<br>fastboot oem set-gpu-preemption "0 androidboot.selinux=permissive"<br>```<br><br>Параметры после `0` подставлялись напрямую в cmdline ядра. Подробнее про этот способ: https://thnuller.github.io/posts/cve-2026-24087<br><br>Речь пойдёт про реализацию fastboot в U-Boot на процессоре S905X, на платформе p212.<br><br>Ближайший исходник: https://github.com/u-boot/u-boot/tree/u-boot-2023.07.y/drivers/fastboot<br><br>Войти в fastboot можно командой `reboot fastboot` из консоли Android или Linux, либо командой `fastboot` в интерактивном U-Boot.<br><br>На устройстве я пытался поиграть с заменой отдельных разделов на разных прошивках, но столкнулся с проблемой:<br><br>```<br>fastboot flash system system.img<br>Sending sparse 'system' 1/8 (131062 KB)            OKAY [  5.605s]<br>Writing 'system'                                   FAILED (remote: 'locked device') &lt;--- ошибка<br>fastboot: error: Command failed<br>```<br><br>Устройство было заблокировано.<br><br>В моём случае даже очистка данных не работает без разблокировки:<br><br>```<br>$ fastboot -w<br>Erasing 'userdata'                                 FAILED (remote: 'locked device')<br>fastboot: error: Command failed<br>```<br><br>На UART:<br><br>```<br>downloading of 134207800 bytes finished<br>cmd cb_flash is flash:system<br>lock state: 10001000<br>info-&gt;version_major = 1<br>info-&gt;version_minor = 0<br>info-&gt;lock_state = 1<br>info-&gt;lock_critical_state = 0<br>info-&gt;lock_bootloader = 0<br>ERROR: device is locked, can not run this cmd.Please flashing unlock &amp; flashing unlock_cril<br>```<br><br>Стоит обратить внимание на `lock state`.<br><br>`lock state` - это битовая маска:<br><br>- `10001000` - устройство частично заблокировано;<br>- `10000000` - устройство полностью разблокировано.<br><br>Расшифровка по цифрам:<br><br>- `info-&gt;lock_state` = 1 (5-й символ) - общий статус устройства;<br>- `info-&gt;lock_critical_state` = 0 (6-й символ) - статус критических разделов (bootloader, tee, reserved);<br>- `info-&gt;lock_bootloader` = 0 (7-й символ) - статус загрузчика.<br><br>В многих u-boot используется только `lock_state` - как и в нашем    .<br><br>Сначала я попробовал `fastboot flashing unlock`, но получил:<br><br>```<br>FAILED (remote: 'missing partition name')<br>fastboot: error: Command failed<br>```<br><br>Это не совсем то, что нужно, в этой сборке `flashing` реализован как-то иначе.<br><br>Далее пробую `fastboot oem unlock`:<br><br>Получаю:<br><br>```<br>(bootloader) AMLOGIC<br>(bootloader) AMLOGIC<br>(bootloader) AMLOGIC<br>OKAY [  0.030s]<br>Finished. Total time: 0.030s<br>```<br><br>На UART:<br><br>```<br>at ../drivers/usb/gadget/f_fastboot.c:1112/cb_flash()<br>lock state: 10001000<br>info-&gt;version_major = 1<br>info-&gt;version_minor = 0<br>info-&gt;lock_state = 1<br>info-&gt;lock_critical_state = 0<br>info-&gt;lock_bootloader = 0<br>cb_flashing: unlock<br>avb2: 0<br>info-&gt;version_major = 1<br>info-&gt;version_minor = 0<br>info-&gt;lock_state = 0<br>info-&gt;lock_critical_state = 0<br>info-&gt;lock_bootloader = 0<br>lock_d state: 10000000 - разблокировалось<br>mmc env offset: 0x4d400000<br>Writing to MMC(1)... done<br>response: OKAY<br>```<br><br><br>После выполнения стёрлись data и cache.<br><br>В `printenv` появилась новая переменная `lock` со значением `10000000`.<br><br>Разблокировка без стирания data и cache:<br><br>`fastboot flashing unlock` стирает data и cache, если в env нет переменных `wipe_cache=successful` и `wipe_data=successful`. Вместо этого можно сделать:<br><br>В интерактивном U-Boot:<br><br>```<br>setenv lock 10000000<br>saveenv<br>fastboot<br>```<br><br>или уже в fastboot:<br><br>```<br>fastboot oem setenv lock 10000000<br>fastboot oem saveenv<br>```<br><br>То есть в моей версии `fastboot oem &lt;команда&gt;` позволяет выполнить любую команду в U-Boot.<br><br>После этого можно прошивать разделы через `fastboot flash &lt;раздел&gt; &lt;путь к файлу&gt;` или стирать через `fastboot erase misc`.</p>
+                <p>Именно в этом протоколе был баг на многих смартфонах Xiaomi (CVE-2026-24087).</p>
+<p>В нём была уязвимость, позволявшая отключить SELinux, отключить проверку vbmeta, а с помощью отдельной уязвимости получить root и разблокировать загрузчик. Это делается примерно так:</p>
+<pre><code class="language-arduino">fastboot oem set-gpu-preemption "0 androidboot.selinux=permissive"
+</code></pre>
+<p>Параметры после <code>0</code> подставлялись напрямую в cmdline ядра. Подробнее про этот способ: <a href="https://thnuller.github.io/posts/cve-2026-24087">https://thnuller.github.io/posts/cve-2026-24087</a></p>
+<p>Речь пойдёт про реализацию fastboot в U-Boot на процессоре S905X, на платформе p212.</p>
+<p>Ближайший исходник: <a href="https://github.com/u-boot/u-boot/tree/u-boot-2023.07.y/drivers/fastboot">https://github.com/u-boot/u-boot/tree/u-boot-2023.07.y/drivers/fastboot</a></p>
+<p>Войти в fastboot можно командой <code>reboot fastboot</code> из консоли Android или Linux, либо командой <code>fastboot</code> в интерактивном U-Boot.</p>
+<p>На устройстве я пытался поиграть с заменой отдельных разделов на разных прошивках, но столкнулся с проблемой:</p>
+<pre><code class="language-lua">fastboot flash system system.img
+Sending sparse 'system' 1/8 (131062 KB)            OKAY [  5.605s]
+Writing 'system'                                   FAILED (remote: 'locked device') &lt;--- ошибка
+fastboot: error: Command failed
+</code></pre>
+<p>Устройство было заблокировано.</p>
+<p>В моём случае даже очистка данных не работает без разблокировки:</p>
+<pre><code class="language-go">$ fastboot -w
+Erasing 'userdata'                                 FAILED (remote: 'locked device')
+fastboot: error: Command failed
+</code></pre>
+<p>На UART:</p>
+<pre><code class="language-ini">downloading of 134207800 bytes finished
+cmd cb_flash is flash:system
+lock state: 10001000
+info-&gt;version_major = 1
+info-&gt;version_minor = 0
+info-&gt;lock_state = 1
+info-&gt;lock_critical_state = 0
+info-&gt;lock_bootloader = 0
+ERROR: device is locked, can not run this cmd.Please flashing unlock &amp; flashing unlock_cril
+</code></pre>
+<p>Стоит обратить внимание на <code>lock state</code>.</p>
+<p><code>lock state</code> — это битовая маска:</p>
+<ul>
+<li><code>10001000</code> — устройство частично заблокировано;</li>
+<li><code>10000000</code> — устройство полностью разблокировано.</li>
+</ul>
+<p>Расшифровка по цифрам:</p>
+<ul>
+<li><code>info-&gt;lock_state</code> = 1 (5-й символ) — общий статус устройства;</li>
+<li><code>info-&gt;lock_critical_state</code> = 0 (6-й символ) — статус критических разделов (bootloader, tee, reserved);</li>
+<li><code>info-&gt;lock_bootloader</code> = 0 (7-й символ) — статус загрузчика.</li>
+</ul>
+<p>Во многих u-boot используется только <code>lock_state</code> — как и в нашем случае.</p>
+<p>Сначала я попробовал <code>fastboot flashing unlock</code>, но получил:</p>
+<pre><code class="language-vbnet">FAILED (remote: 'missing partition name')
+fastboot: error: Command failed
+</code></pre>
+<p>Это не совсем то, что нужно, в этой сборке <code>flashing</code> реализован как-то иначе.</p>
+<p>Далее пробую <code>fastboot oem unlock</code>:</p>
+<p>Получаю:</p>
+<pre><code class="language-scss">(bootloader) AMLOGIC
+(bootloader) AMLOGIC
+(bootloader) AMLOGIC
+OKAY [  0.030s]
+Finished. Total time: 0.030s
+</code></pre>
+<p>На UART:</p>
+<pre><code class="language-ini">at ../drivers/usb/gadget/f_fastboot.c:1112/cb_flash()
+lock state: 10001000
+info-&gt;version_major = 1
+info-&gt;version_minor = 0
+info-&gt;lock_state = 1
+info-&gt;lock_critical_state = 0
+info-&gt;lock_bootloader = 0
+cb_flashing: unlock
+avb2: 0
+info-&gt;version_major = 1
+info-&gt;version_minor = 0
+info-&gt;lock_state = 0
+info-&gt;lock_critical_state = 0
+info-&gt;lock_bootloader = 0
+lock_d state: 10000000 - разблокировалось
+mmc env offset: 0x4d400000
+Writing to MMC(1)... done
+response: OKAY
+</code></pre>
+<p>После выполнения стёрлись data и cache.</p>
+<p>В <code>printenv</code> появилась новая переменная <code>lock</code> со значением <code>10000000</code>.</p>
+<p>Разблокировка без стирания data и cache:</p>
+<p><code>fastboot flashing unlock</code> стирает data и cache, если в env нет переменных <code>wipe_cache=successful</code> и <code>wipe_data=successful</code>. Вместо этого можно сделать:</p>
+<p>В интерактивном U-Boot:</p>
+<pre><code class="language-csharp">setenv lock 10000000
+saveenv
+fastboot
+</code></pre>
+<p>или уже в fastboot:</p>
+<pre><code class="language-csharp">fastboot oem setenv lock 10000000
+fastboot oem saveenv
+</code></pre>
+<p>То есть в моей версии <code>fastboot oem &lt;команда&gt;</code> позволяет выполнить любую команду в U-Boot.</p>
+<p>После этого можно прошивать разделы через <code>fastboot flash &lt;раздел&gt; &lt;путь к файлу&gt;</code> или стирать через <code>fastboot erase misc</code>.</p>
             ]]>
         </content>
     </entry>
