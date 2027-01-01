@@ -10,6 +10,20 @@
     },
     "items": [
         {
+            "id": "https://MootComb.github.io/articles/sposoby-vhoda-v-rezhim-usb-burning-mode.html",
+            "url": "https://MootComb.github.io/articles/sposoby-vhoda-v-rezhim-usb-burning-mode.html",
+            "title": "Способы входа в режим USB Burning mode",
+            "summary": "Речь пойдёт про Amlogic S905X (p212) и в целом про GX/G12-платформы. Войти&hellip;",
+            "content_html": "<p>Речь пойдёт про Amlogic S905X (p212) и в целом про GX/G12-платформы.</p>\n<p>Войти в этот режим можно несколькими способами. Вот некоторые из них:</p>\n<h2>Способ 1. Команда <code>reboot update</code> из shell</h2>\n<p>Можно написать в shell:</p>\n<pre><code>reboot update\n</code></pre>\n<p>Но это также может запустить чтение скриптов с флешки или SD-карты.</p>\n<h2>Способ 2. Команда <code>update</code> в U-Boot</h2>\n<p>Чтобы попасть в U-Boot, можно попробовать написать в shell команду <code>reboot bootloader</code> или прервать загрузку во время запуска устройства.</p>\n<p>Введите через UART:</p>\n<pre><code>update\n</code></pre>\n<h2>Способ 3. Через тестпоинт</h2>\n<p>Если замкнуть тестпоинт (или иначе лишить процессор возможности получить доступ к eMMC или NAND), то в UART вместо</p>\n<pre><code>GXL:BL1:9ac50e:bb16dc;FEAT:ADFD31AC:0;POC:3;RCY:0;EMMC:0;READ:0;0.0;CHK:0;\n</code></pre>\n<p>появляется</p>\n<pre><code>GXL:BL1:9ac50e:bb16dc;FEAT:ADFD31AC:0;POC:3;RCY:0;EMMC:800;NAND:82;SD:0;READ:0;CHK:A7;USB:8;\n</code></pre>\n<p>То есть BootROM не нашёл eMMC или NAND, перешёл на SD, не нашёл и его, и ушёл в USB (<code>USB:8</code>). Здесь работает протокол Optimus: сначала грузится BL2 (DDR), потом U-Boot (TPL).</p>\n<p>Также можно записать bootloader на SD и следовать способу 2.</p>\n<p>Далее, используя <a href=\"https://github.com/MootComb/pyamlboot\">pyamlboot</a> через <code>boot-g12.py</code> или <code>boot.py</code> (в зависимости от процессора), вы входите в U-Boot и выполняете <code>update</code>.</p>\n<p>Вход в U-Boot из ROM (для G12):</p>\n<pre><code class=\"language-sh\">python3 ./boot-g12.py ./files/&lt;board&gt;/u-boot.bin\n</code></pre>\n<p>Вход в U-Boot из ROM (для GX/AXG):</p>\n<pre><code class=\"language-sh\">python3 ./boot.py &lt;board&gt;\n</code></pre>\n<p>Пример с моим процессором:</p>\n<pre><code class=\"language-sh\">python3 ./boot.py p212\n</code></pre>\n<p>Дальше вводим через UART:</p>\n<pre><code>update\n</code></pre>\n<h2>Способ 4. Кнопка в AV-разъёме или на корпусе</h2>\n<p>Если нажать кнопку в AV-разъёме или где-то на корпусе (я это делаю металлической палочкой, которую удобно держать сбоку).</p>\n<p>В окружении U-Boot, если есть определённые переменные <code>recovery_key</code> и <code>update</code>, работает следующий механизм: <code>recovery_key</code> проверяет SAR ADC, и если кнопка нажата, запускает <code>run update</code>:</p>\n<pre><code>recovery_key=saradc open 0; if saradc get_in_range 0 256; then echo detect upgrade key; run update;fi;\n</code></pre>\n<p>А переменная <code>update</code> перебирает источники: сначала USB burning, потом SD, потом флешки, а потом eMMC или NAND:</p>\n<pre><code>update=run usb_burning; run sdc_burning; if mmcinfo; then run recovery_from_sdcard;fi;if usb start 0; then run recovery_from_udisk;fi;run recovery_from_flash;\n</code></pre>\n<h2>Что происходит на UART</h2>\n<p>Запуск USB burning mode сопровождается такими логами:</p>\n<pre><code>InUsbBurn\n[MSG]sof\nSet Addr 1\nGet DT cfg\nGet DT cfg\nset CFG\n</code></pre>",
+            "author": {
+                "name": "MootComb"
+            },
+            "tags": [
+            ],
+            "date_published": "2027-01-01T19:55:24+05:00",
+            "date_modified": "2027-01-01T20:03:05+05:00"
+        },
+        {
             "id": "https://MootComb.github.io/articles/protokol-fastboot-v-u-boot-201501.html",
             "url": "https://MootComb.github.io/articles/protokol-fastboot-v-u-boot-201501.html",
             "title": "Протокол Fastboot в U-Boot 2015.01",
